@@ -217,6 +217,26 @@ excluded from the built add-on.
 
 ## Change Log
 
+2026-12-10: Add: **Recast** for Ideogram 4.6 dev — keep the composition, poses and eye lines of a film still or contact sheet, and replace its actors and location with your own references.
+- **Source:** the input strip (one still, or a sheet of several). Stills are found automatically and each one is edited on its own, then reassembled. A Box Editor layout as the prompt sets the stills by hand: one box each.
+- **Cast:** turn on **Recast**, pick your images under **Ref.** and give each a **Role**: `man`, `woman: curly red hair, freckles`, `location: white columns, a glass dome, purple ferns`. Describe the location, or the old background tends to stay.
+- **Prompt:** one note per still, numbered left to right, top to bottom, with `;` between people: `1: the woman looks left at the man; the man is seen from behind  2: the man looks off-camera to the right  3: keep`. Say where people look and who is seen from behind.
+- Eye lines are not always followed; reword that still's note or change the seed. About 40 s per still with SDNQ 8-bit on an RTX 4090.
+- **Batch:** select any number of video and image strips and **Add to Queue**: each becomes one still (a video gives its first frame).
+- **Lighting:** with a new location, the characters are relit to match it. Describe the light with `light: ...;` in a shot's text or after the location Role: `light: night, violet light from above, purple glow from the ferns;`.
+- **Per-shot direction with META strips:** bundle a shot's video with a **text strip** (its note) and, when the camera faces another way, an **image strip** with that view of the location above the video. Describe it in the text: `the man looks right at the woman; background: a white wall with an arched doorway and stairs, purple ferns;`. Select all the METAs and queue them in one go.
+- **Memory:** Ideogram 4.6 no longer piles up system RAM on 24 GB cards. VRAM is freed when the queue finishes, and so is RAM after a single job; after a batch Blender still holds some until it is restarted.
+
+2026-12-09: Add: **Ideogram 4.6 dev** — precise image editing and text-to-image in 12 steps. **Run Install Dependencies and restart Blender**: it updates transformers (5.18.0), tokenizers (0.23.3), sdnq (0.3.0) and diffusers.
+- **Model:** [Ideogram 4.6 dev](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev), loaded by default from [OzzyGT's SDNQ 8-bit build](https://huggingface.co/OzzyGT/ideogram_4_6_dev_sdnq_dynamic_8bit) (~19 GB). **Weights** also offers [SDNQ 4-bit](https://huggingface.co/OzzyGT/ideogram_4_6_dev_sdnq_dynamic_4bit) (~12 GB) and the official bf16 (gated, 38 GB).
+- **Editing:** the input strip is image 1, the **Ref.** pickers are image 2, 3, …; describe one change ("change the sign to FRESH SUNDAY, keep everything else"). **Output Size of Image 1** keeps the source size, and **Snapback** restores the pixels the edit did not touch.
+- **Bounding boxes via the Box Editor:** for text-to-image, boxes place objects and lettering exactly. The model's edit format has no coordinates, so in edits positions are sent as words ("bottom-left", "center").
+- **Edit by changing boxes:** extract boxes from an image (Florence-2, or **Active Strip to Box Editor** on a generated image), then move, retype, rewrite, delete or add boxes. Only your changes are sent, and the panel lists them as you work. Export with **Export Ideogram JSON to Strip** and use it as the prompt, with the image as reference. **Track Changes from Here** turns this on for any layout.
+- **License:** non-commercial, plus commercial use for companies under US$1M annual revenue. Read it on the model page.
+- Tested with SDNQ 8-bit at 1920×1088: ~40–80 s per image on an RTX 4090 after the first download. Ideogram's magic prompt is not included yet.
+
+2026-12-09: Fix: reference images and videos rendered from VSE strips came out darker, because the scene's view transform (AgX/Filmic) was applied to them. Footage is now rendered with the Standard view transform; 3D scene strips keep yours.
+
 2026-11-27: Add: **Kandinsky Super Resolution** (image + video, MIT) and a lighter text encoder for **MiniMax H3 Image**. No new dependencies.
 - **Kandinsky Super Resolution (image)** — [Kandinsky-ImageSR-2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0), one-step x2/x4 upscaler in 1024 px tiles. Select an image strip and set the target with **Resolution**; **Creativity** (0–8) sets how much detail is invented. Uses [visualbruno's fp8 build](https://huggingface.co/visualbruno/Kandinsky-ImageSR-2.0) (4 GB, ~7.5 GB VRAM peak, runs on 8 GB cards; ~4 s for 720p on an RTX 4090).
 - **Kandinsky Super Resolution (video)** — [Kandinsky-6.0-VSR-2.0](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers), 2-step video upscaler. Select a MOVIE strip and set the target with **Resolution**; **Scale** Auto picks x2/x2.25/x4, **Strength** (default 0.7) sets added detail. Up to 361 frames, source audio kept. bf16 (16.6 GB download), ~11 GB VRAM peak.
@@ -673,6 +693,7 @@ https://github.com/tin2tin/Generative_AI/assets/1322593/2dd2d2f1-a1f6-4562-8116-
 - [Schematic](https://huggingface.co/nomadoor/flux-2-klein-9B-schematic-lora)
 - [Anima](https://huggingface.co/mrfatso/anima-preview3-diffusers)
 - [Disty0/Ideogram-4-SDNQ-4bit-dynamic-hadamard](https://huggingface.co/Disty0/Ideogram-4-SDNQ-4bit-dynamic-hadamard)
+- [ideogram-ai/Ideogram-4.6-dev](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev) (Ideogram 4.6 Non-Commercial), loaded from OzzyGT's SDNQ [8-bit](https://huggingface.co/OzzyGT/ideogram_4_6_dev_sdnq_dynamic_8bit) / [4-bit](https://huggingface.co/OzzyGT/ideogram_4_6_dev_sdnq_dynamic_4bit) builds
 - [Ming-Image 0.1 Design](https://huggingface.co/OzzyGT/ming_image_0_1_design_diffusers)
 - [black-forest-labs/flux-3-image-klein](https://huggingface.co/black-forest-labs/flux-3-image-klein) / [-base](https://huggingface.co/black-forest-labs/flux-3-image-klein-base) / [-pup](https://huggingface.co/black-forest-labs/flux-3-image-klein-pup)
 - [OpenMOSS-Team/MOSS-Image-Base](https://huggingface.co/OpenMOSS-Team/MOSS-Image-Base) / [-SFT](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT)

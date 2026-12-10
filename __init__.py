@@ -1478,6 +1478,59 @@ def register():
         description="Flow-matching timestep shift (5 recommended). Higher spends more steps on composition",
     )
 
+    # Ideogram 4.6 dev (reference images ride the input strip + klein_strip_N pickers;
+    # layout boxes ride the prompt text, written by the Box Editor)
+    bpy.types.Scene.ideo46_weights = bpy.props.EnumProperty(
+        name="Weights",
+        items=[
+            ("sdnq8", "SDNQ 8-bit", "OzzyGT's pre-quantized 8-bit transformer and text encoder (~19 GB "
+                                    "download; resident from 26 GB VRAM, component offload below)"),
+            ("sdnq4", "SDNQ 4-bit", "OzzyGT's pre-quantized 4-bit transformer and text encoder (~12 GB "
+                                    "download; resident from 18 GB VRAM)"),
+            ("bf16",  "BF16 (Official)", "Full-precision official weights (38 GB download, component "
+                                         "offload). Gated: accept the license and set an HF token"),
+        ],
+        default="sdnq8",
+        description="Ideogram 4.6 weight source. Changing it reloads the model",
+    )
+    bpy.types.Scene.ideo46_match_ref = bpy.props.BoolProperty(
+        name="Output Size of Image 1",
+        default=True,
+        description=(
+            "With reference images, generate at the size of image 1 (the input strip, else the first "
+            "Ref.), as the model is trained to. Off: use the panel resolution (snapback is then skipped)"
+        ),
+    )
+    bpy.types.Scene.ideo46_snapback = bpy.props.BoolProperty(
+        name="Snapback",
+        default=True,
+        description=(
+            "After an edit, paste back image 1's pixels wherever the edit changed nothing, with a "
+            "feathered seam. Needs opencv-python"
+        ),
+    )
+    bpy.types.Scene.ideo46_recast = bpy.props.BoolProperty(
+        name="Recast",
+        default=False,
+        description=(
+            "Keep the composition, poses and gaze of the input image (a still or a contact sheet) and "
+            "replace its people and location with the references. Each still is edited on its own"
+        ),
+    )
+    bpy.types.Scene.ideo46_location_path = bpy.props.StringProperty(
+        name="Shot Background",
+        description="Recast: set per queued shot from the image inside its META strip",
+    )
+    for _n in range(1, 10):
+        setattr(bpy.types.Scene, f"ideo46_role_{_n}", bpy.props.StringProperty(
+            name="Role",
+            description=(
+                "Recast: who or what this reference replaces, e.g. man, woman or location. Add a short "
+                "description after a colon (man: black hair, white fringe). A location needs one, or the "
+                "old background tends to stay. Empty: this is the source"
+            ),
+        ))
+
     # MiniMax H3 Image (reference images ride the klein_strip_N pickers; the prompt
     # names them <Picture 1>, <Picture 2>, ...)
     bpy.types.Scene.h3img_weights = bpy.props.EnumProperty(
@@ -1936,6 +1989,10 @@ def unregister():
             delattr(bpy.types.Scene, _prop)
     for _prop in ("mossimg_weights", "mossimg_guidance_mode", "mossimg_skip_layers",
                   "mossimg_slg_scale", "mossimg_shift"):
+        if hasattr(bpy.types.Scene, _prop):
+            delattr(bpy.types.Scene, _prop)
+    for _prop in ("ideo46_weights", "ideo46_match_ref", "ideo46_snapback", "ideo46_recast",
+                  "ideo46_location_path", *(f"ideo46_role_{_n}" for _n in range(1, 10))):
         if hasattr(bpy.types.Scene, _prop):
             delattr(bpy.types.Scene, _prop)
     for _prop in ("h3img_weights", "h3img_text_encoder", "h3img_min_area", "h3img_crop_refs", "h3img_prompt_expansion",

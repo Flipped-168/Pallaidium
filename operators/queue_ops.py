@@ -118,6 +118,63 @@ _MOSSIMG_CARDS = (
     "OpenMOSS-Team/MOSS-Image-SFT",
 )
 
+# Ideogram 4.6 dev settings carried through the queue: (name, default).
+# The reference images ride the input strip + shared klein_strip_N pickers; the
+# layout boxes ride the prompt text itself.
+_IDEO46_DEFAULTS = (
+    ("ideo46_weights",   "sdnq8"),
+    ("ideo46_match_ref", True),
+    ("ideo46_snapback",  True),
+    ("ideo46_recast",    False),
+    *((f"ideo46_role_{_n}", "") for _n in range(1, 10)),
+    ("ideo46_location_path", ""),   # Recast: this shot's own background (META image child)
+)
+_IDEO46_CARDS = ("ideogram-ai/Ideogram-4.6-dev",)
+
+
+def _recast_meta_inputs(context, meta):
+    """(source frame PNG, background image path or "") for a Recast shot META.
+
+    The source is the META's movie, or without one its lowest image strip. The
+    next image strip up is the background. The frame is rendered with every
+    other child muted, so text and background strips are not burned into it.
+    """
+    from ..utils.helpers import render_strip_to_path
+
+    children = sorted(meta.strips, key=lambda c: c.channel)
+    videos = [c for c in children if c.type in ("MOVIE", "SCENE")]
+    images = [c for c in children if c.type == "IMAGE"]
+    source = videos[0] if videos else (images.pop(0) if images else None)
+    if source is None:
+        return "", ""
+
+    background = ""
+    if images:
+        try:
+            background = os.path.join(bpy.path.abspath(images[0].directory), images[0].elements[0].filename)
+        except (IndexError, AttributeError):
+            pass
+        if not os.path.isfile(background):
+            background = ""
+
+    size = None
+    try:
+        element = source.elements[0]
+        if element.orig_width and element.orig_height:
+            size = (element.orig_width, element.orig_height)
+    except (IndexError, AttributeError):
+        pass
+
+    muted = {c: c.mute for c in meta.strips}
+    try:
+        for c in meta.strips:
+            c.mute = c != source
+        frame = render_strip_to_path(context, meta, image_output=True, target_res=size)
+    finally:
+        for c, was in muted.items():
+            c.mute = was
+    return frame or "", background
+
 # MiniMax H3 Image settings carried through the queue: (name, default).
 # The reference images ride the shared klein_strip_N pickers.
 _H3IMG_DEFAULTS = (
@@ -408,6 +465,22 @@ class RenderQueueJob(PropertyGroup):
     mossimg_skip_layers:     StringProperty(default="22")
     mossimg_slg_scale:       FloatProperty(default=3.0)
     mossimg_shift:           FloatProperty(default=5.0)
+
+    # Ideogram 4.6 dev (see _IDEO46_DEFAULTS)
+    ideo46_weights:          StringProperty(default="sdnq8")
+    ideo46_match_ref:        BoolProperty(default=True)
+    ideo46_snapback:         BoolProperty(default=True)
+    ideo46_recast:           BoolProperty(default=False)
+    ideo46_location_path:    StringProperty()
+    ideo46_role_1:           StringProperty()
+    ideo46_role_2:           StringProperty()
+    ideo46_role_3:           StringProperty()
+    ideo46_role_4:           StringProperty()
+    ideo46_role_5:           StringProperty()
+    ideo46_role_6:           StringProperty()
+    ideo46_role_7:           StringProperty()
+    ideo46_role_8:           StringProperty()
+    ideo46_role_9:           StringProperty()
 
     # MiniMax H3 Image (see _H3IMG_DEFAULTS)
     h3img_weights:           StringProperty(default="sdnq4")
@@ -848,6 +921,7 @@ def _run_job(snapshot: dict, result_queue, cancel_event, progress_store) -> None
             **{_k: snapshot.get(_k, _d) for _k, _d in _FLUX3_DEFAULTS},
             **{_k: snapshot.get(_k, _d) for _k, _d in _FIBO2_DEFAULTS},
             **{_k: snapshot.get(_k, _d) for _k, _d in _MOSSIMG_DEFAULTS},
+            **{_k: snapshot.get(_k, _d) for _k, _d in _IDEO46_DEFAULTS},
             **{_k: snapshot.get(_k, _d) for _k, _d in _H3IMG_DEFAULTS},
             **{_k: snapshot.get(_k, _d) for _k, _d in _PLAPRE_DEFAULTS},
             **{_k: snapshot.get(_k, _d) for _k, _d in _ROBIN_DEFAULTS},
@@ -1039,6 +1113,9 @@ def _run_job(snapshot: dict, result_queue, cancel_event, progress_store) -> None
         progress_store[job_id] = {"progress": 0.10, "phase": "Preparing", "step": 0, "total": 0}
 
         _preserve_dims = getattr(plugin, "preserve_image_dimensions", False)
+        # Ideogram 4.6 Recast splits the source itself: it must not be squashed to the panel size.
+        if model_card in _IDEO46_CARDS and snapshot.get("ideo46_recast"):
+            _preserve_dims = True
         _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tiff", ".tif", ".exr", ".webp", ".hdr"}
 
         init_image = None
@@ -1390,6 +1467,7 @@ def _run_job(snapshot: dict, result_queue, cancel_event, progress_store) -> None
             **{_k: snapshot.get(_k, _d) for _k, _d in _FLUX3_DEFAULTS},
             **{_k: snapshot.get(_k, _d) for _k, _d in _FIBO2_DEFAULTS},
             **{_k: snapshot.get(_k, _d) for _k, _d in _MOSSIMG_DEFAULTS},
+            **{_k: snapshot.get(_k, _d) for _k, _d in _IDEO46_DEFAULTS},
             **{_k: snapshot.get(_k, _d) for _k, _d in _H3IMG_DEFAULTS},
             **{_k: snapshot.get(_k, _d) for _k, _d in _PLAPRE_DEFAULTS},
             **{_k: snapshot.get(_k, _d) for _k, _d in _ROBIN_DEFAULTS},
@@ -1428,7 +1506,9 @@ def _run_job(snapshot: dict, result_queue, cancel_event, progress_store) -> None
             "traceback": traceback.format_exc(),
         })
     finally:
-        pipe_obj = None
+        # Every local that still points at the pipeline has to go before the
+        # release below, or its gc pass cannot collect it.
+        pipe_obj = loaded = _load_result = None
         gc.collect()
         # Drain any GPU work still in flight before freeing memory below —
         # without this, empty_cache() can unmap a block a lagging async
@@ -1882,6 +1962,7 @@ class SEQUENCER_OT_add_to_queue(Operator):
             **{_k: getattr(scene, _k, _d) for _k, _d in _FLUX3_DEFAULTS},
             **{_k: getattr(scene, _k, _d) for _k, _d in _FIBO2_DEFAULTS},
             **{_k: getattr(scene, _k, _d) for _k, _d in _MOSSIMG_DEFAULTS},
+            **{_k: getattr(scene, _k, _d) for _k, _d in _IDEO46_DEFAULTS},
             **{_k: getattr(scene, _k, _d) for _k, _d in _H3IMG_DEFAULTS},
             **{_k: getattr(scene, _k, _d) for _k, _d in _PLAPRE_DEFAULTS},
             **{_k: getattr(scene, _k, _d) for _k, _d in _ROBIN_DEFAULTS},
@@ -2048,18 +2129,21 @@ class SEQUENCER_OT_add_to_queue(Operator):
                     else:
                         print(f"[Queue] SOUND trim failed, keeping raw: {sound_path!r}")
 
-                # Florence-2 (text) jobs: render the source strip to a single-frame
-                # PNG so the model and box editor both receive the correct trimmed
-                # first frame rather than the raw unclipped source file.
-                if otype == "text" and strip.type in ("IMAGE", "MOVIE") and (image_path or movie_path):
+                # Florence-2 (text) jobs, and image jobs fed by a MOVIE strip: render
+                # the source strip to a single-frame PNG so the model (and box editor)
+                # receive the strip's first visible frame. The raw movie path would
+                # give frame 1 of the source file, the same for every cut of it.
+                if ((otype == "text" and strip.type in ("IMAGE", "MOVIE") and (image_path or movie_path))
+                        or (otype == "image" and strip.type == "MOVIE" and movie_path)):
                     from ..utils.helpers import render_strip_to_path
-                    _f2_rendered = render_strip_to_path(context, strip, image_output=True)
-                    if _f2_rendered:
-                        image_path = _f2_rendered
+                    _frame_rendered = render_strip_to_path(context, strip, image_output=True)
+                    if _frame_rendered:
+                        image_path = _frame_rendered
                         movie_path = ""
-                        print(f"[Queue] Florence2 input rendered → {_f2_rendered!r}")
+                        print(f"[Queue] Input frame rendered → {_frame_rendered!r}")
                     else:
-                        print(f"[Queue] Florence2 input render failed, keeping raw")
+                        self.report({"WARNING"}, f"Could not render a frame of '{strip.name}'")
+                        print(f"[Queue] Input frame render failed, keeping raw")
 
                 # SCENE strips carry no source file, so _paths_from_strip returns
                 # empty paths and the job would silently fall through to a txt2*
@@ -2568,6 +2652,19 @@ class SEQUENCER_OT_add_to_queue(Operator):
                     if strip_text:
                         job.prompt = (strip_text + ", " + job.prompt) if job.prompt else strip_text
 
+                # Ideogram 4.6 Recast: a META is one shot. Its movie (else lowest
+                # image) is the source, another image is that shot's background;
+                # TEXT children are its note (prepended below).
+                if (strip is not None and strip.type == "META" and model_card in _IDEO46_CARDS
+                        and getattr(scene, "ideo46_recast", False)):
+                    _src, _bg = _recast_meta_inputs(context, strip)
+                    if _src:
+                        job.image_path = _src
+                        job.movie_path = job.last_image_path = job.middle_images_json = ""
+                        job.ideo46_location_path = _bg
+                    else:
+                        self.report({"WARNING"}, f"Recast: no video or image to read in '{strip.name}'")
+
                 # For META strips: prepend TEXT children to the prompt
                 if strip is not None and strip.type == "META":
                     meta_texts = [
@@ -2657,6 +2754,7 @@ def _queue_start_job(scene, job) -> None:
         *(_k for _k, _d in _FLUX3_DEFAULTS),
         *(_k for _k, _d in _FIBO2_DEFAULTS),
         *(_k for _k, _d in _MOSSIMG_DEFAULTS),
+        *(_k for _k, _d in _IDEO46_DEFAULTS),
         *(_k for _k, _d in _H3IMG_DEFAULTS),
         *(_k for _k, _d in _PLAPRE_DEFAULTS),
         *(_k for _k, _d in _ROBIN_DEFAULTS),
@@ -2934,6 +3032,7 @@ def _run_job_main_thread(scene, job) -> None:
         print("================================================")
         _progress_store.pop(job_id, None)
     finally:
+        pipe_obj = loaded = None
         if should_unload and model_cache is not None:
             release_model_cache(model_cache)
             clear_cuda_cache()
@@ -3168,7 +3267,7 @@ def _queue_insert_strip(scene, result: dict) -> None:
             # name, renamed the PNG, and embedded "// image: <path>" in the JSON.
             # Pass source_image_path="" so apply_florence_json_to_mask reads the
             # path from the embedded comment instead of re-rendering here.
-            apply_florence_json_to_mask(result["text_content"], "")
+            apply_florence_json_to_mask(result["text_content"], "", track=True)
         except Exception as _mex:
             print(f"[Queue] Florence2 mask creation failed: {_mex}")
 
@@ -3365,6 +3464,11 @@ def _queue_insert_strip(scene, result: dict) -> None:
                     if isinstance(_def, float):
                         _v = round(float(_v), 4)
                     extra_meta[_k] = _v
+            # Ideogram 4.6 dev — settings always written so Redo resets every one
+            # (the reference strip names ride klein_strip_N, the layout the prompt).
+            if result.get("model_card", "") in _IDEO46_CARDS:
+                for _k, _def in _IDEO46_DEFAULTS:
+                    extra_meta[_k] = result.get(_k, _def)
             # MiniMax H3 Image — settings always written so Redo resets every one
             # (the reference strip names ride klein_strip_N); the expanded prompt
             # only when it differs from the typed prompt.
@@ -3775,6 +3879,13 @@ class SEQUENCER_OT_redo_from_job(Operator):
         # MOSS-Image settings
         if hasattr(scene, "mossimg_weights"):
             for _k, _d in _MOSSIMG_DEFAULTS:
+                try:
+                    setattr(scene, _k, getattr(job, _k))
+                except Exception:
+                    pass
+        # Ideogram 4.6 dev settings
+        if hasattr(scene, "ideo46_weights"):
+            for _k, _d in _IDEO46_DEFAULTS:
                 try:
                     setattr(scene, _k, getattr(job, _k))
                 except Exception:
